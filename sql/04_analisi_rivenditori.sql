@@ -73,6 +73,12 @@ LEFT JOIN dbo.DimProductCategory    AS pc  ON ps.ProductCategoryKey   = pc.Produ
 FATTO
 - I cinque numeri coincidono (60.855): ogni riga ha data, rivenditore, sottocategoria e
   categoria. Posso usare JOIN normali senza perdere vendite.
+
+PERCHÉ QUESTO CONTROLLO
+- Se unissi (INNER JOIN) le vendite con data, rivenditore, sottocategoria e categoria, e a una
+  vendita mancasse anche una sola corrispondenza, perderei quella riga.
+- In questo caso ogni vendita ha una data, un rivenditore, una sottocategoria e una categoria:
+  posso usare INNER JOIN senza perdere vendite.
 */
 
 
@@ -137,6 +143,10 @@ FATTI
 - Il margine lordo è quasi nullo: 0,16% nel 2011, 3,25% nel 2012 e -1,46% nel 2013.
   Sul 2011-2013 i rivenditori portano 453.449,17 di margine (0,57%), l'online 12.037.481,74
   (41,13%). L'online fa il 26,8% del fatturato e il 96,4% del margine lordo.
+
+  Calcolo del margine % dei rivenditori sul 2011-2013 (margini dei tre anni / fatturati dei tre anni):
+  (29420.14 + 915899.04 - 491870.01) / (18192802.71 + 28193631.53 + 33574834.16) = 0,57%
+
 - Un ordine dei rivenditori vale in media circa 20.000 (da 19.657,40 a 23.535,32), contro
   i 768-3.193 dell'online.
 - ATTENZIONE: i rivenditori non hanno vendite in tutti i mesi. Il 2011 ne ha 9 su 12 e
@@ -276,11 +286,11 @@ FATTI
   e 74 contro 94-139 degli altri mesi; 2013: 99, 94 e 93 contro 174-185). Giugno, che online
   è un picco, per i rivenditori è un mese debole.
 - Confronto alla pari su gennaio-novembre 2013: online 14,48 milioni, rivenditori 33,57.
-  La quota dei rivenditori è il 69,87%, contro il 67,25% calcolato sull'anno intero.
+  La quota dei rivenditori è il 69,87%.
 
 IPOTESI
 - I rivenditori ordinano a cadenza fissa: ogni due mesi all'inizio del 2011, poi con un
-  ciclo trimestrale. Si può verificare con la colonna OrderFrequency di DimReseller.
+  ciclo trimestrale (si guardi la colonna ordini rivenditori).
 
 DECISIONE
 - Per i rivenditori 2011 e 2012 sono anni interi, il 2013 è senza dicembre: nei confronti
@@ -335,8 +345,6 @@ FATTI
   prezzo al pubblico. La Mountain-100 è al 55% (1.877,31 contro 3.386,56).
 - Con questi prezzi il margine sui rivenditori è nullo o negativo (-1,13% e -1,46% nel 2011),
   contro il 39,32% e il 43,76% dell'online.
-- Le Road-150 vendute online sono 1.551 (7 + 1.544): lo stesso numero delle righe con motivo
-  d'acquisto "Quality" del file 03.
 */
 
 
@@ -389,12 +397,21 @@ FROM PerLinea
 ORDER BY Anno, Sottocategoria;
 
 /*
+COME FUNZIONA NULLIF
+NULLIF confronta due valori: se sono uguali restituisce NULL, altrimenti restituisce il primo.
+
+  Espressione      Risultato
+  NULLIF(10, 0)    10
+  NULLIF(0, 0)     NULL
+
+Pertanto, se vi è NULL a denominatore, il risultato della divisione è NULL.
+Più in generale, in SQL qualsiasi calcolo con un NULL dà NULL.
+
 FATTI
 - In ogni anno e per ogni linea il prezzo medio ai rivenditori è più basso di quello
   online: dal -34,21% (Road 2013) al -76,43% (Road 2011).
 - I rivenditori comprano molte più bici: 14.984 nel 2011, 27.951 nel 2012 e 31.625 nel 2013,
   contro 2.216, 3.269 e 9.706 dell'online.
-- Le Touring arrivano ai rivenditori prima che online: 806 pezzi nel 2012 contro 13.
 
 ATTENZIONE
 - La differenza di prezzo mescola due effetti: lo sconto all'ingrosso (per la Road-150 è
@@ -448,6 +465,7 @@ FATTI
   lo 0,65% dell'importo di listino.
 - Anche senza sconti il margine dei rivenditori è basso (3,06%): il margine quasi nullo del
   canale non dipende dalle promozioni ma dai prezzi all'ingrosso.
+- Volume Discount 11 to 14 significa "sconto per quantità" per chi compra da 11 a 14 pezzi dello stesso prodotto.
 - Gli sconti per quantità vanno dal 2% al 15% e portano il margine sotto zero
   (da -2,20% a -16,99%).
 - Le promozioni su singoli prodotti hanno margini fortemente negativi: da -62,51%
@@ -459,6 +477,10 @@ PROBLEMA NEI DATI
   coerenti con il resto della tabella. Sono poche (meno di 1.200 righe) e le segnalo come limite.
 - La domanda aperta del file 03 resta senza una risposta nei numeri: "On Promotion" è citato
   online nel 12,71% degli ordini, ma nessuna riga online ha uno sconto.
+  "On Promotion" si trova nella tabella DimSalesReason, colonna SalesReasonName.
+  È un motivo d'acquisto, come "Price" o "Quality": il cliente dichiara di aver comprato perché il
+  prodotto era in promozione. Ipotesi: il cliente vede la dicitura "On Promotion" senza una vera
+  riduzione del prezzo.
 */
 
 

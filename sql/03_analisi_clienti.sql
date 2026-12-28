@@ -91,7 +91,7 @@ SELECT
          AS DECIMAL(5,2))                                   AS QuotaClientiPerc,
     CAST(SUM(Fatturato) AS DECIMAL(12,2))                   AS Fatturato,
     CAST(100.0 * SUM(Fatturato)
-         / SUM(SUM(Fatturato)) OVER ()
+         / SUM(SUM(Fatturato)) OVER ()  -- il SUM interno somma il fatturato di ogni gruppo, il SUM ... OVER () esterno somma i totali di tutti i gruppi: è il totale generale
          AS DECIMAL(5,2))                                   AS QuotaFatturatoPerc,
     CAST(AVG(Fatturato) AS DECIMAL(10,2))                   AS FatturatoMedioPerCliente
 FROM ClientiClassificati
@@ -138,7 +138,7 @@ Decili AS (
     SELECT
         Cliente,
         Fatturato,
-        NTILE(10) OVER (ORDER BY Fatturato DESC)    AS Decile
+        NTILE(10) OVER (ORDER BY Fatturato DESC)    AS Decile  -- DESC: il decile 1 è quello con il maggior fatturato
     FROM Clienti
 ),
 
@@ -163,7 +163,7 @@ SELECT
     CAST(Fatturato    AS DECIMAL(12,2))                     AS Fatturato,
     CAST(100.0 * Fatturato / SUM(Fatturato) OVER ()
          AS DECIMAL(5,2))                                   AS QuotaFatturatoPerc,
-    CAST(100.0 * SUM(Fatturato) OVER (ORDER BY Decile ROWS UNBOUNDED PRECEDING)
+    CAST(100.0 * SUM(Fatturato) OVER (ORDER BY Decile ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) -- somma progressiva: per ogni decile, il suo fatturato più quello di tutti i decili precedenti
          / SUM(Fatturato) OVER ()
          AS DECIMAL(5,2))                                   AS QuotaCumulataPerc
 FROM PerDecile
@@ -253,10 +253,7 @@ FATTI
 - Nel 2013 i ricorrenti sono 4.906, il 28,15% dei clienti attivi, ma fanno il 63,97% del
   fatturato: 2.132,25 a testa contro 470,39 dei clienti nuovi.
 - I clienti arrivati prima del 2013 sono 5.455 (14 + 2.216 + 3.225): nel 2013 ne torna
-  l'89,94%.
-- Il fatturato dei clienti nuovi resta quasi fermo: 7,08 milioni nel 2011, 5,78 nel 2012,
-  5,89 nel 2013. La crescita del 2013 (+10,51 milioni sul 2012) è pari al fatturato dei
-  clienti ricorrenti (10,46 milioni).
+  l'89,94% (4.906 / 5.455 = 0,8994).
 
 IPOTESI
 - Che il 90% dei clienti torni tutto nello stesso anno, dopo due anni senza riacquisti,
@@ -361,7 +358,7 @@ SELECT
          AS DECIMAL(5,2))                                   AS PercConBici,
     CAST(SUM(Fatturato) AS DECIMAL(12,2))                   AS Fatturato,
     CAST(100.0 * SUM(Fatturato)
-         / SUM(SUM(Fatturato)) OVER ()
+         / SUM(SUM(Fatturato)) OVER ()   -- Fatturato della riga diviso fatturato di tutte le righe
          AS DECIMAL(5,2))                                   AS QuotaFatturatoPerc,
     CAST(SUM(Fatturato) / COUNT(*) AS DECIMAL(10,2))        AS FatturatoPerCliente
 FROM ClientiConFascia
@@ -415,7 +412,7 @@ SELECT
     SUM(CASE WHEN NumeroMotivi = 0 THEN 1 ELSE 0 END)       AS RigheSenzaMotivo,
     SUM(CASE WHEN NumeroMotivi = 1 THEN 1 ELSE 0 END)       AS RigheConUnMotivo,
     SUM(CASE WHEN NumeroMotivi > 1 THEN 1 ELSE 0 END)       AS RigheConPiuMotivi,
-    SUM(NumeroMotivi)                                       AS RigheTabellaPonte
+    SUM(NumeroMotivi)                                       AS RigheTabellaPonte  -- dbo.FactInternetSalesReason
 FROM MotiviPerRiga;
 
 /*
@@ -456,14 +453,13 @@ FATTI
   DimSalesReason se ne usano solo 7.
 - "Price" è di gran lunga il motivo più citato: 63,17% degli ordini. Seguono "On Promotion"
   (12,71%), "Manufacturer" (6,31%) e "Quality" (5,61%).
-- Il fatturato collegato dipende dal tipo di prodotto: una riga "Price" vale in media 229,94,
-  una riga "Manufacturer" 3.299,30.
+- Il fatturato collegato dipende dal tipo di prodotto: una riga "Price" vale in media
+  229,94 (10975842.56/47733), una riga "Manufacturer" 3.299,30 (5998122.10/1818).
 - Le 1.551 righe "Quality" valgono esattamente 3.578,27 l'una (1.551 x 3.578,27 =
   5.549.896,77): è il prezzo della Road-150.
-- Nel nome "Television  Advertisement" ci sono due spazi: piccolo difetto dell'anagrafica.
 
 IPOTESI
-- Un motivo legato a un solo modello è un artificio del dataset di esempio, non un
+- Un motivo ("Quality") legato a un solo modello è un artificio del dataset di esempio, non un
   comportamento reale dei clienti.
 - "On Promotion" è citato nel 12,71% degli ordini, ma nel file 01 gli sconti sulle bici
   sono a zero: da chiarire nel file 04 con la tabella delle promozioni.
@@ -483,7 +479,8 @@ DECISIONE
       Non è un vero 80/20 (il primo 20% fa il 66,42%): è la separazione tra clienti con bici
       e clienti di soli accessori.
    3. Fino al 2012 quasi nessuno torna a comprare. Nel 2013 torna l'89,94% dei vecchi clienti
-      e fa il 63,97% del fatturato: la crescita del 2013 è pari al fatturato dei ricorrenti.
+      e fa il 63,97% del fatturato: la crescita del 2013 (+10,51 milioni) è quasi pari al
+      fatturato dei ricorrenti (10,46 milioni).
    4. Professione e reddito non decidono chi compra una bici (quota tra il 44% e il 56% in
       tutti i gruppi), ma la spesa per cliente cresce con il reddito (1,8 volte tra la fascia
       più bassa e la più alta).

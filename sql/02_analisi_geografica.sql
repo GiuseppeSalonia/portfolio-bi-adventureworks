@@ -51,7 +51,7 @@ SELECT
     t.SalesTerritoryGroup                                   AS Gruppo,      -- livello 1: macro-area
     t.SalesTerritoryCountry                                 AS Paese,       -- livello 2
     t.SalesTerritoryRegion                                  AS Regione,     -- livello 3
-    COALESCE(v.NumeroOrdini, 0)                             AS NumeroOrdini,
+    COALESCE(v.NumeroOrdini, 0)                             AS NumeroOrdini,  -- COALESCE restituisce il primo valore diverso da NULL: se il territorio non ha vendite dà 0
     COALESCE(v.NumeroClienti, 0)                            AS NumeroClienti,
     CAST(COALESCE(v.Fatturato, 0) AS DECIMAL(12,2))         AS Fatturato,
     CAST(100.0 * COALESCE(v.Fatturato, 0)
@@ -63,8 +63,8 @@ ORDER BY Gruppo, Paese, Regione;
 
 /*
 FATTI
-- La dimensione ha 11 righe: 10 territori reali e una riga segnaposto "NA" senza vendite,
-  che con un JOIN normale non si sarebbe vista.
+- La dimensione (DimSalesTerritory) ha 11 righe: 10 territori reali e una riga segnaposto "NA" senza vendite,
+  che con un JOIN normale non si sarebbe vista. Se eseguiamo solo il passo 1, la riga "NA" non si vede.
 - Le macro-aree sono tre: North America 38,68% del fatturato (11,32 milioni), Pacific 30,86%
   (9,03 milioni, la sola Australia) ed Europe 30,46% (8,92 milioni).
 - Solo gli Stati Uniti sono divisi in regioni, cinque. Le vendite online sono quasi tutte a
@@ -79,8 +79,9 @@ IPOTESI
   stato del cliente in DimGeography.
 
 DECISIONE
-- Nel modello tengo i tre livelli (gruppo, paese, regione) ma analizzo per paese: la regione
-  aggiunge dettaglio solo per gli Stati Uniti. La riga "NA" non serve per le vendite online.
+- Nel modello tengo i tre livelli (gruppo, paese, regione) ma analizzo per paese: si decide di
+  considerare gli Stati Uniti come un'unica unità geografica, aggregando i dati delle cinque regioni
+  commerciali. La riga "NA" non serve per le vendite online.
 */
 
 
@@ -100,6 +101,27 @@ LEFT JOIN dbo.DimCustomer       AS c   ON f.CustomerKey  = c.CustomerKey
 LEFT JOIN dbo.DimGeography      AS g   ON c.GeographyKey = g.GeographyKey;
 
 /*
+PERCHÉ QUESTO CONTROLLO
+- Il cliente si trova in un posto, ma potrebbe aver acquistato il prodotto in un altro posto;
+  quindi, ci ritroveremmo con un'incongruenza tra la residenza del cliente ed il luogo d'acquisto.
+- La query unisce le vendite ai clienti (CustomerKey) e i clienti alla geografia (GeographyKey), poi
+  verifica se il territorio commerciale attribuito alla vendita coincide con quello associato
+  all'indirizzo del cliente.
+
+ESEMPIO (dati inventati)
+| Vendita | Territorio vendita | Territorio cliente | Esito             |
+|---------|--------------------|--------------------|-------------------|
+| 1       | Francia            | Francia            | Coincidente       |
+| 2       | Germania           | Germania           | Coincidente       |
+| 3       | Francia            | Germania           | Differente        |
+| 4       | Australia          | Australia          | Coincidente       |
+| 5       | Canada             | NULL               | Geografia assente |
+
+RISULTATO DELL'ESEMPIO
+| RigheVendita | RigheStessoTerritorio | RigheTerritorioDiverso | RigheSenzaGeografia |
+|--------------|-----------------------|------------------------|---------------------|
+| 5            | 3                     | 1                      | 1                   |
+
 FATTI
 - Tutte le 60.398 righe hanno lo stesso territorio sulla vendita e sull'anagrafica del
   cliente: nessuna riga diversa, nessun cliente senza geografia.
@@ -176,9 +198,10 @@ FATTI
 IPOTESI
 - Gli importi sono tutti espressi in dollari USA (è il prezzo pagato dai clienti degli Stati
   Uniti) e CurrencyKey indica solo la valuta del pagamento.
+- Dentro un modello abbiamo più prodotti. Quando il prezzo di un prodotto cambia, sembra che gli si
+  dia una nuova chiave per distinguerlo dal precedente: per questo ogni chiave ha un solo prezzo.
 - Nel file 01 i prezzi di alcuni modelli salgono del 12%: se ogni chiave ha un solo prezzo,
-  un aumento sembra creare un nuovo ProductKey. Nelle viste converrà raggruppare per
-  modello o per nome del prodotto, non per chiave.
+  nelle viste converrà raggruppare per modello o per nome del prodotto, non per chiave.
 
 DECISIONE
 - Sommo SalesAmount tra paesi senza conversioni e non porto la valuta nel modello.
@@ -288,7 +311,7 @@ SELECT
     CAST(Fatturato AS DECIMAL(12,2))                                    AS Fatturato,
     CAST(100.0 * Margine / Fatturato AS DECIMAL(5,2))                   AS MarginePerc,
     CAST(100.0 * FatturatoBici / Fatturato AS DECIMAL(5,2))             AS QuotaBiciPerc,
-    CAST(FatturatoBici / NULLIF(PezziBici, 0) AS DECIMAL(10,2))         AS PrezzoMedioBici,
+    CAST(FatturatoBici / NULLIF(PezziBici, 0) AS DECIMAL(10,2))         AS PrezzoMedioBici, -- se PezziBici è zero, NULLIF restituisce NULL: dividere per NULL dà NULL e non un errore
     CAST(100.0 * FatturatoMountain / NULLIF(FatturatoBici, 0)
          AS DECIMAL(5,2))                                               AS QuotaMountainPerc,
     CAST(100.0 * FatturatoRoad / NULLIF(FatturatoBici, 0)

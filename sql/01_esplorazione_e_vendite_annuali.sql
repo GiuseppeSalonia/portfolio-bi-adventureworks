@@ -67,6 +67,58 @@ DIMENSIONI
 - DimSalesTerritory            11 righe   territori di vendita su tre livelli: regione, paese, gruppo.
 - DimPromotion (16), DimReseller (701), DimSalesReason (10)
                                           promozioni, rivenditori, motivi d'acquisto.
+
+COME SI COLLEGANO LE TABELLE
+
+DimSalesReason (contiene 10 motivi di vendita) →
+FactInternetSalesReason (contiene i motivi e gli ordini di vendita) →
+FactInternetSales (contiene gli ordini di vendita)
+
+FactInternetSalesReason è una tabella ponte che collega DimSalesReason con FactInternetSales.
+Ad un ordine possono corrispondere molti motivi, ed a un motivo molti ordini.
+
+Ad una riga di FactInternetSales possono corrispondere più righe di FactInternetSalesReason, oppure
+una sola riga o nessuna riga.
+
+Se, ad esempio, una riga d'ordine ha due motivi di vendita, si potrebbe pensare di scriverla due
+volte nella tabella delle vendite. In questo modo, però, fatturato, costo e pezzi di quella riga
+verrebbero contati due volte e i totali sarebbero sbagliati; inoltre si ripeterebbero tutte le
+colonne della vendita, occupando più memoria.
+Per questo i motivi si gestiscono con due tabelle a parte: DimSalesReason contiene l'elenco dei
+motivi, scritti una volta sola, mentre FactInternetSalesReason contiene solo le chiavi che
+collegano ogni riga d'ordine ai suoi motivi. Così la tabella delle vendite resta con una riga per
+ogni riga d'ordine.
+
+Si hanno due tabelle dei fatti per le vendite: FactInternetSales, con le vendite online, che nel
+2011-2013 generano il 96,4% del margine lordo (file 04), e FactResellerSales, con le vendite ai
+rivenditori. Dopo una prima esplorazione ci concentreremo sulle sole vendite online, dato che generano
+la maggior parte del margine.
+
+DimProduct → DimProductSubcategory → DimProductCategory
+A valle abbiamo il prodotto ed a monte abbiamo la categoria. La tabella intermedia è della sottocategoria.
+Il prodotto è spezzato in tre tabelle a catena: questa forma si chiama snowflake ("fiocco di neve").
+DimProduct si lega ad entrambe le tabelle delle vendite (FactInternetSales FactResellerSales).
+
+La tabella calendario DimDate si lega a entrambe le tabelle delle vendite
+(FactInternetSales FactResellerSales).
+
+DimSalesTerritory è più generico rispetto a DimGeography.
+DimSalesTerritory contiene 11 righe: 10 territori commerciali e una riga segnaposto "NA" (file 02).
+DimGeography contiene 655 righe, una per ogni località.
+
+DimGeography che è più dettagliato dal punto di vista geografico si lega a DimCustomer (Tabella Clienti).
+DimSalesTerritory che è più generico dal punto di vista geografico si lega a entrambe le tabelle
+delle vendite (FactInternetSales FactResellerSales).
+
+DimGeography oltre a legarsi ai clienti si lega alla tabella dei rivenditori (DimReseller).
+DimReseller, inoltre, si lega a FactResellerSales.
+
+DimCurrency è una tabella con 105 righe e contiene l'elenco delle valute del mondo.
+DimCurrency si lega a entrambe le tabelle delle vendite (FactInternetSales FactResellerSales).
+
+DimPromotion è una tabella con 16 righe che contiene l'elenco delle promozioni (sconti).
+DimPromotion si lega a entrambe le tabelle delle vendite (FactInternetSales FactResellerSales).
+
 */
 
 
@@ -150,7 +202,6 @@ I quattro numeri coincidono (60.398): ogni riga di vendita ha la sua data, la su
 sottocategoria e la sua categoria. Nelle query successive posso usare JOIN normali
 senza perdere vendite.
 
-
 SPIEGAZIONE
 Può capitare che nella tabella dei prodotti un prodotto abbia ProductSubcategoryKey = NULL.
 In questo caso la sua riga non trova corrispondenza nella tabella delle sottocategorie
@@ -166,7 +217,6 @@ Cosa succede alla riga di vendita dipende dal tipo di JOIN:
 Il controllo con LEFT JOIN e COUNT(colonna della dimensione) serve proprio a contare
 queste righe: se i conteggi coincidono con COUNT(*), le JOIN normali non perdono vendite.
 
-
 Supponiamo di unire la tabella delle vendite con la tabella dei prodotti
 (ON FactInternetSales.ProductKey = DimProduct.ProductKey) e che, per un certo prodotto, la sottocategoria
 in DimProduct sia NULL.
@@ -178,19 +228,11 @@ Se confrontiamo COUNT(*) con COUNT(ProductSubcategoryKey), il secondo risulterà
 inferiore di uno: le righe sono le stesse, ma COUNT(colonna) non conta i valori NULL.
 Questa differenza indica quante vendite non hanno una sottocategoria.
 
-Aggiungiamo un ulteriore step. 
-Aggiungiamo con una JOIN DimProductSubcategory 
-ON DimProduct.ProductSubcategoryKey = DimProductSubcategory.ProductSubcategoryKey
-Laddove ProductSubcategoryKey è NULL viene saltata la riga di vendità e i totali
-risultano sottostimati.
-Stesso discorso se andiamo ad aggiungere la tabella 
-Il problema nasce al passaggio successivo: con una JOIN normale verso
-DimProductSubcategory (e poi DimProductCategory) la condizione NULL = valore non è
-mai vera, quindi la riga di vendita viene scartata senza alcun avviso e i totali
-risultano sottostimati.
-Stesso discorso se poi aggiungiamo la tabella DimProductCategory.
-
-
+Aggiungiamo un ulteriore step: una JOIN normale con DimProductSubcategory
+(ON DimProduct.ProductSubcategoryKey = DimProductSubcategory.ProductSubcategoryKey).
+Laddove ProductSubcategoryKey è NULL, la condizione NULL = valore non è mai vera: la riga di
+vendita viene scartata senza alcun avviso e i totali risultano sottostimati.
+Stesso discorso se andiamo ad aggiungere la tabella DimProductCategory.
 
 Possiamo intervenire in diversi modi:
 - usare LEFT JOIN verso sottocategoria e categoria, così la riga resta, e sostituire
@@ -198,13 +240,11 @@ Possiamo intervenire in diversi modi:
 - correggere l'anagrafica alla fonte, assegnando al prodotto la sottocategoria giusta;
 - escludere le righe, solo come scelta consapevole e documentata.
 
-
 Nel nostro database i quattro conteggi coincidono (60.398).
 Il controllo serve perché in DimProduct la sottocategoria può essere NULL: un prodotto
 senza sottocategoria sparirebbe da tutte le query che usano un JOIN normale.
 Ciò farebbe perdere delle righe di vendite e si otterrebbe un fatturato sottostimato.
 I numeri coincidono, nelle query successive posso usare JOIN senza perdere vendite.
-
 
 */
 
@@ -312,13 +352,8 @@ ORDER BY Anno, Fatturato DESC;
 FATTI
 - Fino al 2011 si vendono solo bici. Accessories e Clothing compaiono nel 2012 con numeri
   minimi (56 e 20 ordini) e decollano nel 2013 (17.378 e 7.125 ordini).
-- Nel 2012 si hanno 3.269 ordini che contengono bici e 3.269 biciclette, ciò vuol dire che
-  nessuno ha comprato più di una bici nello stesso ordine. 
-  Però, analizzando il riepilogo del codice precedente, si scopre che nel 2012 gli ordini
-  totali erano 3.269, esattamente quanti gli ordini con bici.
-  Quindi, in ogni ordine del 2012 è stata acquistata una bici ed in alcuni casi sono stati
-  aggiunti all'ordine anche altri prodotti.
-  I primi accessori sono stati venduti solo insieme a una bici.
+- Notiamo qualcosa di anomalo per un negozio reale: per la categoria Bikes il NumeroOrdini coincide
+  con PezziVenduti. Ogni ordine che contiene una bici ne contiene esattamente una.
 - 2013: le bici sono il 18,38% dei pezzi ma il 93,93% del fatturato e il 91,90% del margine.
   Gli accessori sono il 65,17% dei pezzi, il 4,09% del fatturato e il 6,18% del margine.
   L'abbigliamento è la categoria più piccola: 16,45% dei pezzi e 1,98% del fatturato.
@@ -373,7 +408,7 @@ IPOTESI
 
 -- =====================================================================
 -- 4. APPROFONDIMENTO SULLE BICI
---    Le bici sono il 94% del fatturato: qui cerco la causa del calo del 2012.
+--    Le bici sono il 94% del fatturato: qui cerco la causa del calo del 2012
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -427,8 +462,8 @@ SELECT
     Anno,
     PezziVenduti,
     CAST(Fatturato AS DECIMAL(12,2))                        AS Fatturato,
-    CAST(100.0 * (Fatturato - FatturatoPrec)
-         / NULLIF(FatturatoPrec, 0) AS DECIMAL(9,2))        AS VarFatturatoPerc,    -- variazione in %
+    CAST(100.0 * (Fatturato - FatturatoPrec) -- Se FatturatoPrec = NULL allora VarFatturatoPerc = NULL
+         / NULLIF(FatturatoPrec, 0) AS DECIMAL(9,2))        AS VarFatturatoPerc,    -- variazione in %: NULLIF(a, b) confronta due valori. Se sono uguali restituisce NULL, altrimenti restituisce a. Se FatturatoPrec = 0 allora avremo NULL, quindi, avremo (Fatturato - FatturatoPrec)/NULL che dà NULL.
     CAST(PrezzoMedio AS DECIMAL(10,2))                      AS PrezzoMedio,
     CAST(MarginePerc AS DECIMAL(5,2))                       AS MarginePerc,
     CAST(MarginePerc - MarginePercPrec AS DECIMAL(5,2))     AS VarMarginePP,        -- variazione in punti percentuali
@@ -439,14 +474,20 @@ ORDER BY Sottocategoria, Anno;
 
 /*
 FATTI
-- Bici vendute in totale: 2.216 -> 3.269 -> 9.706. Nel 2011 ci sono solo Road e Mountain;
+
+- Una prima cosa che possiamo notare è che il prezzo medio dei prodotti venduti scende sensibilmente nel
+  corso degli anni per le linee Mountain Bikes e Road Bikes, mentre per le Touring Bikes il prezzo
+  aumenta leggermente (ma nel 2012 si vendono solo 13 pezzi). Per Mountain e Road le spiegazioni
+  possibili sono due: modelli più economici oppure sconti. La verifica è in 4.2 e 4.3.
+- Bici vendute in totale: 2.216 (nel 2011) -> 3.269 (nel 2012) -> 9.706 (nel 2013).
+  Nel 2011 ci sono solo Road e Mountain;
   le Touring compaiono nel 2012 con 13 pezzi.
-- Quota sul fatturato bici:  Road      81,17% -> 60,87% -> 33,83%
-                             Mountain  18,83% -> 38,76% -> 41,28%
-                             Touring       -  ->  0,37% -> 24,89%
+- Quota sul fatturato bici:  Road      81,17% (nel 2011) -> 60,87% (nel 2012) -> 33,83% (nel 2013)
+                             Mountain  18,83% (nel 2011) -> 38,76% (nel 2012) -> 41,28% (nel 2013)
+                             Touring     -    (nel 2011) ->  0,37% (nel 2012) -> 24,89% (nel 2013)
   Nel 2013 il fatturato è distribuito su tre linee: la concentrazione sulle Road si è ridotta.
 - Mountain: margine più alto ogni anno (43,77% -> 46,02% -> 45,45%). Nel 2013 è la prima linea
-  per fatturato (6,34 milioni contro 5,20 delle Road) pur vendendo meno pezzi (3.472 contro 4.080).
+  per fatturato (6,34 milioni contro 5,20 delle Road) pur vendendo meno pezzi di Road (3.472 contro 4.080).
 - Road: il fatturato scende del 38,10% nel 2012 e risale del 46,17% nel 2013. Il prezzo medio
   cala (3.153,85 -> 1.647,30 -> 1.273,55) e il margine passa dal 39,37% al 36,36%
   (-2,37 punti nel solo 2013).
@@ -488,6 +529,7 @@ ORDER BY Anno;
 FATTO
 - Sconti a zero in tutti e tre gli anni (Sconti = 0,00 e ScontoMassimoPerc = 0): importo di
   listino e fatturato coincidono. Sul canale internet le bici sono vendute a prezzo pieno.
+  Quindi, il prezzo medio delle bici cala perché si vendono modelli più economici.
 */
 
 
@@ -518,6 +560,10 @@ ORDER BY Sottocategoria, Modello, Anno;
 
 /*
 FATTI
+- I prezzi medi per linea di biciclette sono scesi non perché sono stati abbassati i prezzi dei
+  modelli esistenti, ma perché sono stati rimossi dal listino due modelli di biciclette costosi:
+  Road-150 e Mountain-100. Tali modelli presenti nel 2011 sono stati tolti negli anni successivi.
+  Per quanto riguarda i prezzi dei modelli rimasti, questi sono rimasti costanti o aumentati.
 - Nel 2011 il fatturato dipende da due modelli premium: Road-150 (1.544 pezzi a 3.578,27,
   cioè 5,52 milioni) e Mountain-100 (391 pezzi a circa 3.387, cioè 1,32 milioni). Insieme
   fanno il 96,8% del fatturato 2011. Tra gli anni completi si vendono solo nel 2011.
@@ -567,7 +613,7 @@ WITH Ordini AS (
     SELECT
         f.SalesOrderNumber                                      AS NumeroOrdine,
         f.CustomerKey                                           AS Cliente,
-        SUM(CASE WHEN pc.EnglishProductCategoryName =  'Bikes'
+        SUM(CASE WHEN pc.EnglishProductCategoryName =  'Bikes'   -- Somma solo alcune righe della colonna f.SalesAmount; cioè quelle delle bici
                  THEN f.SalesAmount ELSE 0 END)                 AS FatturatoBici,
         SUM(CASE WHEN pc.EnglishProductCategoryName <> 'Bikes'
                  THEN f.SalesAmount ELSE 0 END)                 AS FatturatoAltro,
@@ -579,7 +625,7 @@ WITH Ordini AS (
     JOIN dbo.DimProductSubcategory  AS ps  ON p.ProductSubcategoryKey = ps.ProductSubcategoryKey
     JOIN dbo.DimProductCategory     AS pc  ON ps.ProductCategoryKey   = pc.ProductCategoryKey
     WHERE d.CalendarYear = 2013
-    GROUP BY f.SalesOrderNumber, f.CustomerKey
+    GROUP BY f.SalesOrderNumber, f.CustomerKey  -- le due colonne sono nel SELECT senza una funzione di aggregazione: devono stare nel GROUP BY, altrimenti SQL Server dà errore
 ),
 
 -- Passo 2: classifico ogni ordine in base al contenuto
@@ -595,7 +641,8 @@ OrdiniClassificati AS (
 )
 
 -- Passo 3: indicatori per tipo di ordine
---          SUM(COUNT(*)) OVER () = somma dei conteggi di tutti i tipi, cioè il totale degli ordini
+-- CAST AS DECIMAL serve ad arrotondare il numero a sole due cifre decimali
+-- SUM(COUNT(*)) OVER () = somma dei conteggi di tutti i tipi, cioè il totale degli ordini (1205+8501+11583)
 SELECT
     TipoOrdine,
     COUNT(*)                                                AS NumeroOrdini,
@@ -654,6 +701,7 @@ WITH Ordini AS (
     GROUP BY f.SalesOrderNumber, f.CustomerKey
 ),
 
+-- Si badi bene che quando selezioniamo un cliente con bici, non stiamo escludendo che il cliente stia contemporaneamente comprando anche un accessorio.
 -- Passo 2: una riga per cliente: quanti ordini con bici e quanti senza
 Clienti AS (
     SELECT
@@ -668,22 +716,25 @@ Clienti AS (
 SELECT
     COUNT(*)                                                    AS ClientiTotali,
     SUM(CASE WHEN OrdiniConBici > 0 AND OrdiniSenzaBici = 0
-             THEN 1 ELSE 0 END)                                 AS ClientiSoloConBici,
+             THEN 1 ELSE 0 END)                                 AS ClientiConBiciInOgniOrdine,
     SUM(CASE WHEN OrdiniConBici = 0 AND OrdiniSenzaBici > 0
-             THEN 1 ELSE 0 END)                                 AS ClientiSoloSenzaBici,
+             THEN 1 ELSE 0 END)                                 AS ClientiSenzaBiciInOgniOrdine,
     SUM(CASE WHEN OrdiniConBici > 0 AND OrdiniSenzaBici > 0
-             THEN 1 ELSE 0 END)                                 AS ClientiConEntrambiITipi
+             THEN 1 ELSE 0 END)                                 AS ClientiConAlmenoUnOrdineConBiciEAlmenoUnoSenzaBici
 FROM Clienti;
 
 /*
 FATTI
 - Su 18.484 clienti, 9.132 (49,4%) hanno fatto solo ordini con bici e 9.352 (50,6%) solo
   ordini senza bici.
-- ClientiConEntrambiITipi = 0: in tutto il periodo nessun cliente ha fatto sia ordini con
+- ClientiConAlmenoUnOrdineConBiciEAlmenoUnoSenzaBici = 0: in tutto il periodo nessun cliente ha fatto sia ordini con
   bici sia ordini senza bici. Le due popolazioni sono separate.
-- Quindi nei dati non c'è nessun cliente che parte dagli accessori e poi compra una bici,
-  e nessun cliente con bici che torna per comprare solo accessori. L'idea che gli accessori
-  servano ad attirare clienti verso le bici qui non trova conferma.
+- Quindi nei dati non c'è nessun cliente che parte da un ordine di soli accessori e poi compra una
+  bici, e nessun cliente che parte da una bici e poi torna per comprare solo accessori.
+  Questo non vuol dire che un cliente nello stesso ordine non abbia comprato sia una bici sia un accessorio.
+- Chi ha comprato una bici almeno una volta ha una bici in ogni suo ordine, da sola o insieme ad
+  accessori. Se è tornato e ha comprato accessori, in quello stesso ordine c'è anche una nuova bici.
+- Chi nel primo acquisto non ha preso una bici non la compra neanche negli acquisti successivi.
 
 IPOTESI
 - Una separazione così netta è molto improbabile nella realtà: con ogni probabilità è una
@@ -706,6 +757,12 @@ WITH Ordini AS (
                  THEN 1 ELSE 0 END)                             AS ContieneBici,
         MAX(CASE WHEN pc.EnglishProductCategoryName <> 'Bikes'
                  THEN 1 ELSE 0 END)                             AS ContieneAltro,
+        -- Progressivo: numera gli ordini di ogni cliente in ordine di tempo (1 = primo ordine)
+        --   ROW_NUMBER()                assegna un numero progressivo alle righe: 1, 2, 3...
+        --   OVER ( ... )                dice su quali righe e in che ordine numerare (la "finestra")
+        --   PARTITION BY f.CustomerKey  la numerazione riparte da 1 per ogni cliente
+        --   ORDER BY MIN(f.OrderDate)   dentro ogni cliente, numera dall'ordine più vecchio al più recente
+        --   , f.SalesOrderNumber        criterio di spareggio se due ordini hanno la stessa data
         ROW_NUMBER() OVER (PARTITION BY f.CustomerKey
                            ORDER BY MIN(f.OrderDate), f.SalesOrderNumber)   AS Progressivo
     FROM dbo.FactInternetSales      AS f
@@ -714,6 +771,26 @@ WITH Ordini AS (
     JOIN dbo.DimProductCategory     AS pc  ON ps.ProductCategoryKey   = pc.ProductCategoryKey
     GROUP BY f.CustomerKey, f.SalesOrderNumber
 ),
+
+
+/*
+ESEMPIO (ordine inventato)
+
+Le righe d'ordine prima del GROUP BY:
+
+  Cliente  NumeroOrdine  OrderDate   Categoria    CASE Bikes  CASE <> Bikes
+  -------  ------------  ----------  -----------  ----------  -------------
+  11500    SO51900       12/04/2013  Bikes        1           0
+  11500    SO51900       12/04/2013  Accessories  0           1
+  11500    SO51900       12/04/2013  Clothing     0           1
+
+Dopo il GROUP BY diventano una riga sola:
+
+  Cliente  NumeroOrdine  AnnoOrdine  ContieneBici  ContieneAltro  Progressivo
+  -------  ------------  ----------  ------------  -------------  -----------
+  11500    SO51900       2013        1             1              2 (se è il suo secondo ordine)
+*/
+
 
 -- Passo 2: una riga per cliente, con il primo ordine e gli eventuali ritorni
 Clienti AS (
@@ -749,8 +826,8 @@ FATTI
   questi ritorni avvengono quindi tutti in quei dodici mesi.
 
 IPOTESI
-- Un riacquisto di bici così frequente e concentrato in un solo anno è poco realistico:
-  altro segnale che si tratta di dati di esempio.
+- Un riacquisto di bici (perché chi è partito da una bici e torna ne compra sempre un'altra) così frequente e
+  concentrato in un solo anno è poco realistico: altro segnale che si tratta di dati di esempio.
 */
 
 
@@ -775,8 +852,8 @@ WITH OrdiniConBici AS (
 SELECT TOP (5)
     ps.EnglishProductSubcategoryName                        AS Sottocategoria,
     COUNT(DISTINCT f.SalesOrderNumber)                      AS NumeroOrdini,
-    CAST(100.0 * COUNT(DISTINCT f.SalesOrderNumber)
-         / (SELECT COUNT(*) FROM OrdiniConBici)
+    CAST(100.0 * COUNT(DISTINCT f.SalesOrderNumber)  -- grazie alla JOIN con OrdiniConBici conta gli ordini con bici che contengono la sottocategoria
+         / (SELECT COUNT(*) FROM OrdiniConBici)      -- sottoquery a parte: il totale degli ordini con bici, senza filtro per sottocategoria
          AS DECIMAL(5,2))                                   AS PercOrdiniConBici   -- su 100 ordini con bici
 FROM dbo.FactInternetSales      AS f
 JOIN OrdiniConBici              AS o   ON f.SalesOrderNumber      = o.NumeroOrdine      -- solo gli ordini con bici
@@ -856,10 +933,7 @@ IPOTESI
   che valgono in media 50,66.
 
 CAUTELE
-- Nel 2013 crescita e stagionalità si sovrappongono: gennaio vale il 5,25% dell'anno e
-  dicembre l'11,46%, ma una parte della differenza è crescita, non stagionalità.
-- I clienti sono in entrambi gli emisferi: il picco di giugno va verificato per territorio
-  (file 02, analisi geografica).
+- Il picco di giugno va verificato per territorio (file 02, analisi geografica).
 */
 
 
@@ -888,138 +962,4 @@ CAUTELE
    - Clienti di bici (9.132) e clienti di soli accessori (9.352) del tutto separati.
    - L'80,44% dei clienti che comprano una bici nel 2011-2012 ne ricompra una entro il 2013.
    - Nessuna tabella dei resi.
-
-   Prossimi passi
-   - File 02: analisi geografica (territori, emisferi, picco di giugno, valuta).
-   - Fase 2: trasformare in viste i JOIN che in questo file si ripetono
-     (vendite con margine per riga, prodotti con sottocategoria e categoria).
    ===================================================================== */
-
-
-
-   /*
-   # Portfolio BI AdventureWorks — Riepilogo del progetto
-
-*Aggiornato al 12 novembre 2026. File 01 completo e verificato su SQL Server; analisi geografica (file 02) appena iniziata.*
-
-## Obiettivo
-Progetto di portfolio di Business Intelligence per candidature come BI Analyst / Data Analyst (Italia e Stati Uniti).
-Strumenti: SQL Server (esplorazione e viste), Power BI (modello a stella, misure DAX, dashboard), Excel (Power Query, pivot, formule).
-Output finale: repository GitHub con script, file Power BI ed Excel, screenshot e README; poi aggiornamento del CV.
-
-## Ambiente tecnico
-- Server: `.\SQLDEV` — SQL Server 2025 (versione 17.0), SQL Server Management Studio in italiano.
-- Database: **AdventureWorksDW2025** (versione data warehouse, schema a stella, 31 tabelle), ripristinato da `AdventureWorksDW2025.bak` scaricato da GitHub Microsoft.
-- Cartella di lavoro: `C:\Users\giuse\Desktop\Progetto`.
-- Scelta motivata: la versione DW ha già lo schema a stella usato negli uffici BI e si collega in modo pulito a Power BI. Un eventuale secondo progetto potrà partire da AdventureWorks "normale" (gestionale) costruendo lo schema a stella con le viste.
-
-## Stato dei file
-- **File 01** (`01_esplorazione_e_vendite_annuali.sql`): **completo e verificato**. 16 query in 7 sezioni: panoramica e controlli, andamento annuale, categorie, bici, cross-selling, stagionalità, sintesi. Tutti i numeri nei commenti vengono dall'esecuzione reale del 12 novembre 2026.
-- **File 02** (`02_analisi_geografica.sql`): **in corso**. Scritte le prime due query, risultati non ancora commentati (vedi sezione "Analisi geografica").
-
-## Regole sui dati
-- **2010**: solo 29–31 dicembre (14 ordini). **2014**: solo 1–28 gennaio (871 ordini, nessuna bici).
-- I confronti tra anni si fanno **solo su 2011, 2012, 2013**. Fatturato 2011–2013 per le riconciliazioni: **29.269.561,47** (tutto il periodo: 29.358.677,23).
-- **Bici**: prima vendita 29/12/2010, ultima **28/12/2013** (nessuna bici dal 29 dicembre 2013 alla fine dei dati). **Accessori e abbigliamento**: in vendita dal **28/12/2012**, quindi i loro numeri del 2012 coprono solo 4 giorni.
-- Nessuna tabella dei resi in AdventureWorks: l'analisi dei resi è sostituita da motivi d'acquisto (`FactInternetSalesReason` + `DimSalesReason`) e promozioni.
-- Margine = margine **lordo** = `SalesAmount − TotalProductCost` (esclusi tasse `TaxAmt`, spedizioni `Freight`, costi operativi).
-- Le variazioni di percentuali (margine %, quote) si esprimono in **punti percentuali**; i conteggi distinti (ordini, clienti) **non si sommano** tra categorie o gruppi.
-- **Valuta**: nelle prime righe lo stesso prodotto ha lo stesso prezzo con `CurrencyKey` diversi. Ipotesi: importi tutti nella stessa valuta e sommabili tra paesi; da confermare nell'analisi geografica. Nei commenti non scrivere "euro".
-- **Qualità dei JOIN**: tutte le 60.398 righe hanno data, sottocategoria e categoria, quindi si possono usare `JOIN` normali (in `DimProduct` la sottocategoria può essere NULL, ma non per i prodotti venduti online).
-
-## Tabelle principali
-- Fatti: `FactInternetSales` (60.398 righe, vendite online a privati), `FactResellerSales` (60.855, vendite a rivenditori), `FactSalesQuota` (163), `FactInternetSalesReason` (64.515).
-- Dimensioni: `DimDate` (3.652 giorni, 2005–2014), `DimProduct` (606) → `DimProductSubcategory` (37) → `DimProductCategory` (4) (snowflake), `DimCustomer` (18.484) → `DimGeography` (655), `DimSalesTerritory` (11), `DimPromotion` (16), `DimReseller` (701), `DimSalesReason` (10), `DimCurrency` (105).
-- Colonne chiave di FactInternetSales: `OrderQuantity`, `UnitPrice`, `ExtendedAmount` (listino), `DiscountAmount`, `TotalProductCost`, `SalesAmount` (ricavo), `SalesOrderNumber` (un ordine può avere più righe), `CustomerKey`, `SalesTerritoryKey`, `CurrencyKey`, `OrderDateKey` (intero AAAAMMGG) e `OrderDate`.
-
-## Scoperte (canale Internet, tutte verificate con il file 01)
-
-### Dimensioni dei dati
-60.398 righe di vendita, 27.659 ordini, 18.484 clienti, 158 prodotti venduti; dal 29/12/2010 al 28/01/2014.
-
-### Vendite annuali
-| Anno | Ordini | Pezzi | Fatturato | Margine | Margine % | Valore medio ordine |
-|---|---|---|---|---|---|---|
-| 2011 | 2.216 | 2.216 | 7.075.525,93 | 2.844.063,74 | 40,20 | 3.192,93 |
-| 2012 | 3.269 | 3.397 | 5.842.485,20 | 2.428.007,03 | 41,56 | 1.787,24 |
-| 2013 | 21.289 | 52.801 | 16.351.550,34 | 6.765.410,97 | 41,37 | 768,08 |
-
-- 2012: ordini +48%, fatturato −17%. 2013: ordini ×6,5, fatturato ×2,8.
-- Il margine del 2014 (55,92%) è solo un effetto mix: a gennaio 2014 non si vendono bici, solo accessori (62,60%) e abbigliamento (42,68%).
-
-### Categorie
-- 2010–2011 solo bici; accessori e abbigliamento lanciati il **28 dicembre 2012** (nel 2012: 56 e 20 ordini, tutti insieme a una bici), decollano nel 2013.
-- 2013: Bikes = 18,38% dei pezzi, **93,93% del fatturato**, 91,90% del margine. Accessories = 65,17% dei pezzi, 4,09% del fatturato, 6,18% del margine. Clothing = 16,45% dei pezzi (la categoria più piccola), 1,98% del fatturato.
-- Margine %: Accessories **62,60%** (identico ogni anno), Bikes 40,20 – 41,55 – 40,48, Clothing tra 32,55 e 42,68.
-- Nel 2013 la somma degli ordini per categoria (34.209) supera gli ordini totali (21.289): molti ordini contengono più categorie.
-
-### Sottocategorie di bici (quota sul fatturato bici)
-| | 2011 | 2012 | 2013 |
-|---|---|---|---|
-| Road | 81,17% | 60,87% | 33,83% |
-| Mountain | 18,83% | 38,76% | 41,28% |
-| Touring | — | 0,37% | 24,89% |
-
-- Bici vendute: 2.216 → 3.269 → 9.706.
-- **Mountain**: margine più alto ogni anno (43,77 – 46,02 – 45,45%), prima per fatturato nel 2013 (6,34 milioni contro 5,20 delle Road).
-- **Road**: prezzo medio 3.153,85 → 1.647,30 → 1.273,55; margine 39,37 → 38,73 → 36,36%.
-- **Touring**: 13 pezzi nel 2012, 2.154 nel 2013 (la variazione % non è significativa).
-- Il margine bici complessivo, stabile, nasconde due tendenze opposte (Road in calo, Mountain in crescita di peso).
-
-### Modelli di bici
-- **Sconti = 0** in tutti gli anni.
-- Nel 2011 **Road-150** (1.544 pezzi, 5,52 milioni) e **Mountain-100** (391 pezzi, 1,32 milioni) fanno il **96,8% del fatturato**; tra gli anni completi si vendono solo nel 2011.
-- I prezzi dei singoli modelli non scendono mai; dove cambiano salgono del **12%** (Mountain-200, Road-250, Road-550-W, Road-650). Correzione rispetto alla versione precedente: il "+7%" della Road-250 era calcolato sul prezzo medio, non sul prezzo di listino.
-- Nuova gamma (Mountain-400-W, Mountain-500, Road-350-W, Road-750, Touring-1000/2000/3000): pochi pezzi nel 2012, poi 5.529 pezzi su 9.706 nel 2013 (57%). La Road-650 esce dopo il 2012.
-- Conclusione: il calo del prezzo medio delle bici (3.193 → 1.786 → 1.582) è un **effetto mix**, non sconti né tagli di prezzo.
-- Nel 2013 il margine è uniforme per linea (Road 36,36%, Mountain 45,45%, Touring 37,84%): politica "costo + ricarico fisso", tipica del dataset di esempio. Sui modelli Road il margine scende anche se il prezzo non scende: il costo è cresciuto più del prezzo.
-- Ipotesi: il catalogo cambia ogni anno a fine dicembre (i modelli nuovi compaiono con pochi pezzi nell'anno di lancio).
-
-### Cross-selling (2013)
-| Tipo di ordine | Ordini | % ordini | % fatturato | Valore medio | Margine % |
-|---|---|---|---|---|---|
-| Solo bici | 1.205 | 5,66 | 11,30 | 1.533,47 | 40,08 |
-| Bici + accessori/abbigliamento | 8.501 | 39,93 | 85,11 | 1.637,09 | 40,92 |
-| Solo accessori/abbigliamento | 11.583 | 54,41 | 3,59 | 50,66 | 56,31 |
-
-- L'**87,58%** degli ordini con bici contiene anche accessori o abbigliamento, ma l'aggiunta vale solo 47,67 (2,9% dell'ordine).
-- Abbinamenti più frequenti negli ordini con bici: Helmets 32,49%, Bottles and Cages 25,45%, Tires and Tubes 21,67%, Jerseys 16,18%, Caps 10,72%.
-- Clienti (tutto il periodo): 9.132 con soli ordini con bici, 9.352 con soli ordini senza bici, **0 con entrambi i tipi**. Le due popolazioni sono separate: nei dati gli accessori non portano clienti alle bici.
-- Dei 5.441 clienti che hanno iniziato con una bici nel 2011–2012, 4.377 (**80,44%**) sono tornati con un ordine bici + accessori, tutti tra il 28/12/2012 e il 28/12/2013.
-
-### Stagionalità mensile
-- **Giugno** è sempre il mese migliore del primo semestre (10,43% / 9,50% / 10,05% del fatturato annuo) e supera maggio e luglio; nel 2012 e nel 2013 il mese più alto in assoluto è dicembre (10,69% e 11,46%).
-- **Ottobre–dicembre** sempre sopra la media (tra 9,16% e 11,46%); **marzo–maggio** sempre sotto (tra 6,14% e 7,94%).
-- **Gennaio 2012**: il valore medio dell'ordine scende da 3.015,46 a 1.965,73 (uscita dei modelli premium).
-- **Dicembre 2012**: per la prima volta pezzi > ordini (483 vs 355), lancio di accessori e abbigliamento.
-- **Febbraio 2013**: ordini da 632 a 1.421, valore medio 542,82 (ipotesi: arrivo degli ordini di soli accessori); poi risale a 855,09 a dicembre 2013.
-- Cautela: nel 2013 crescita e stagionalità si sovrappongono; mercati in entrambi gli emisferi (da verificare per territorio).
-
-### Limiti del dataset (dati di esempio)
-Nessuna bici dopo il 28/12/2013; margini identici per categoria e per linea di prodotto; clienti di bici e di soli accessori del tutto separati; l'80% dei clienti bici 2011–2012 ricompra una bici entro il 2013; nessuna tabella dei resi.
-
-## Analisi geografica (file 02, in corso)
-- **Query 1**: struttura dei territori e copertura delle vendite online 2011–2013 (CTE per territorio, `LEFT JOIN` da `DimSalesTerritory`, `COALESCE`, quota con `SUM() OVER ()`).
-- **Query 2**: vendite e margini per macro-area (`GROUP BY t.SalesTerritoryGroup`, conteggi distinti ricalcolati sui fatti).
-- Risultati non ancora incollati né commentati. Da controllare: riga segnaposto senza vendite in `DimSalesTerritory`, paesi divisi in più regioni, totale 29.269.561,47, differenze di margine % tra aree.
-- Da fare dopo: vendite e margini per territorio e anno, stagionalità per emisfero (picco di giugno), verifica della valuta con `CurrencyKey`.
-
-## Tecniche SQL usate finora
-JOIN in catena (snowflake), `LEFT JOIN` + `COUNT(colonna)` per controllare le righe perse, GROUP BY su più colonne, `COUNT(DISTINCT)`, `CAST(... AS DECIMAL)`, CTE a passi (`WITH`: prima aggrego, poi calcolo), funzioni finestra `SUM() OVER (PARTITION BY ...)` e `SUM(SUM(...)) OVER ()` per le quote, `LAG()` per le variazioni rispetto all'anno precedente, `ROW_NUMBER()` per numerare gli ordini di ogni cliente, aggregazione condizionale (`SUM` / `MAX` di `CASE WHEN`), `TOP (n)` con `ORDER BY`, sottoquery scalare, `NULLIF` contro la divisione per zero, `COALESCE`, viste di sistema (`sys.tables`, `sys.partitions`, `sys.foreign_key_columns`, `INFORMATION_SCHEMA.COLUMNS`).
-
-## Decisioni di metodo
-- **SQL prepara i dati, DAX li analizza**: in Power BI si importano dati riga per riga tramite viste, non tabelle già aggregate; quote, totali e variazioni si calcolano con misure DAX.
-- Le query esplorative servono anche per la **riconciliazione** (es. fatturato 2013 in Power BI = 16.351.550,34).
-- Calcoli sia in SQL (estrazione, margini, ranking) sia in DAX (crescita anno su anno, % margine, cumulati, Pareto).
-- **Struttura degli script**: intestazione con le definizioni, sezioni numerate, una domanda prima di ogni query, sotto il risultato i FATTI separati dalle IPOTESI, sintesi finale. File `.sql` numerati nella cartella Progetto, con una sola estensione.
-- Commenti in una sola lingua: per ora italiano (inglese da valutare per il mercato USA).
-
-## Prossimi passi
-1. **Analisi geografica** (file 02): commentare i risultati delle query 1 e 2 e completare i punti elencati sopra.
-2. **Esplorazione rimanente**: clienti (Pareto 80/20, nuovi vs ricorrenti), motivi d'acquisto, canale rivenditori (verificare se Road-150 e Mountain-100 si vendono ancora lì).
-3. **Viste SQL** per Power BI: vendite (con margine per riga), prodotti (con sottocategoria e categoria), clienti (con geografia), calendario (mesi in italiano), territori.
-4. **Power BI**: modello a stella, misure DAX, pagine della dashboard (andamento annuale, mix prodotti, stagionalità con annotazioni su gen. 2012 e dic. 2012, geografia, clienti).
-5. **Excel**: collegamento alle viste con Power Query, pivot e grafici pivot con slicer, foglio formule (CERCA.X, SOMMA.PIÙ.SE, LET, Pareto), foglio di riepilogo con formattazione condizionale.
-6. **GitHub**: script `.sql`, file `.pbix` e `.xlsx`, screenshot, README con le scoperte.
-7. **CV**: aggiungere il progetto con risultati concreti.
-   */
